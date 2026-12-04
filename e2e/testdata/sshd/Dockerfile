@@ -1,4 +1,4 @@
-FROM alpine:3.24
+FROM alpine:3.25
 
 ARG USER=testuser
 ARG PASS=hunter2hunter2
