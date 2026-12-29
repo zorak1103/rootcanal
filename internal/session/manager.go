@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	ptyTerm   = "xterm-256color"
 	ptyHeight = 40
 	ptyWidth  = 120
 	quiesce   = 50 * time.Millisecond
@@ -142,7 +141,7 @@ type manager struct {
 // all checks pass, reserves a pending slot for host. Both the checks and the
 // increment happen under the same lock so no concurrent Open() can slip
 // through the gap between check and increment. Callers must roll back the
-// reservation (decrement m.pending/m.perHost) on any subsequent failure.
+// reservation with releaseSlot on any subsequent failure.
 func (m *manager) reserveSlot(host, name string) error {
 	limits := m.cfg.Limits
 	m.mu.Lock()
@@ -169,6 +168,17 @@ func (m *manager) reserveSlot(host, name string) error {
 	return nil
 }
 
+// releaseSlot rolls back a reservation made by reserveSlot.
+func (m *manager) releaseSlot(host string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pending--
+	m.perHost[host]--
+	if m.perHost[host] <= 0 {
+		delete(m.perHost, host)
+	}
+}
+
 // finalizeSession registers s under id in m.sessions, fulfilling the
 // reservation reserveSlot made earlier, unless the manager has since started
 // shutting down.
@@ -183,8 +193,17 @@ func (m *manager) finalizeSession(s *session, id string) error {
 	return nil
 }
 
+// hostSettings returns host's config with unset session settings filled in
+// from the global limits, and whether the host exists.
+func (m *manager) hostSettings(host string) (config.Host, bool) {
+	h, ok := m.cfg.Hosts[host]
+	h.ApplySessionDefaults(&m.cfg.Limits)
+	return h, ok
+}
+
 func (m *manager) Open(ctx context.Context, host, name string) (string, error) {
-	if _, ok := m.cfg.Hosts[host]; !ok {
+	hostCfg, ok := m.hostSettings(host)
+	if !ok {
 		return "", config.UnknownHostError(host)
 	}
 
@@ -205,13 +224,7 @@ func (m *manager) Open(ctx context.Context, host, name string) (string, error) {
 	handedOff := false
 	defer func() {
 		if !handedOff {
-			m.mu.Lock()
-			m.pending--
-			m.perHost[host]--
-			if m.perHost[host] <= 0 {
-				delete(m.perHost, host)
-			}
-			m.mu.Unlock()
+			m.releaseSlot(host)
 		}
 	}()
 
@@ -223,7 +236,7 @@ func (m *manager) Open(ctx context.Context, host, name string) (string, error) {
 	buf := newRingBuf(limits.OutputBufferBytes)
 	sshSess.setOutput(buf)
 
-	stdin, err := startShellSession(sshSess, host, releasePool)
+	stdin, err := startShellSession(sshSess, host, hostCfg.Term, releasePool)
 	if err != nil {
 		return "", err
 	}
@@ -238,6 +251,8 @@ func (m *manager) Open(ctx context.Context, host, name string) (string, error) {
 		releasePool: releasePool,
 		openedAt:    now,
 		lastUsedAt:  now,
+		idleTimeout: hostCfg.IdleTimeout,
+		verbatim:    hostCfg.CleanOutput != nil && !*hostCfg.CleanOutput,
 		out:         buf,
 		done:        make(chan struct{}),
 	}
@@ -269,11 +284,11 @@ func (m *manager) Open(ctx context.Context, host, name string) (string, error) {
 	return id, nil
 }
 
-// startShellSession requests a PTY, opens the stdin pipe, and starts the
-// remote shell on sshSess. On any failure it closes sshSess and releases the
-// pool reference before returning the error.
-func startShellSession(sshSess sshSession, host string, releasePool func()) (io.WriteCloser, error) {
-	if ptyErr := sshSess.RequestPty(ptyTerm, ptyHeight, ptyWidth, ssh.TerminalModes{
+// startShellSession requests a PTY of type term, opens the stdin pipe, and
+// starts the remote shell on sshSess. On any failure it closes sshSess and
+// releases the pool reference before returning the error.
+func startShellSession(sshSess sshSession, host, term string, releasePool func()) (io.WriteCloser, error) {
+	if ptyErr := sshSess.RequestPty(term, ptyHeight, ptyWidth, ssh.TerminalModes{
 		ssh.ECHO:          1,
 		ssh.TTY_OP_ISPEED: 14400,
 		ssh.TTY_OP_OSPEED: 14400,
@@ -437,7 +452,7 @@ func (m *manager) Send(ctx context.Context, id string, in SendInput) (SendResult
 	case actNoInflight:
 		return SendResult{Warnings: warnings}, nil
 	case actContinue:
-		res, err := m.waitForMarker(ctx, s, plan.nonce, timeout, in.Raw, warnings)
+		res, err := m.waitForMarker(ctx, s, plan.nonce, timeout, in.Raw || s.verbatim, warnings)
 		return appendLostWarning(res), err
 	case actBusy:
 		return SendResult{}, fmt.Errorf("command still in flight; send empty input to continue waiting")
@@ -468,14 +483,22 @@ func (m *manager) resolveSendTimeout(reqMs int) (timeout time.Duration, warnings
 
 // sendPeek implements Send's peek mode (wait_idle_ms > 0): wait for the
 // output stream to go idle and return whatever accumulated, without marker
-// injection.
+// injection. The wait is limited to max_send_timeout_ms.
 func (m *manager) sendPeek(ctx context.Context, s *session, in SendInput, warnings []string) SendResult {
-	idleDur := time.Duration(in.WaitIdleMs) * time.Millisecond
+	idleMs := in.WaitIdleMs
+	if maxMs := m.cfg.Limits.MaxSendTimeoutMs; maxMs > 0 && idleMs > maxMs {
+		warnings = append(warnings, fmt.Sprintf("wait_idle_ms clamped from %d to %d", idleMs, maxMs))
+		idleMs = maxMs
+	}
+	idleDur := time.Duration(idleMs) * time.Millisecond
 	s.out.WaitForData(ctx, idleDur, idleDur)
 	out, trunc := s.out.Drain()
+	if !s.verbatim {
+		out = cleanOutput(out)
+	}
 	cr := s.closeReason()
 	return appendLostWarning(SendResult{
-		Output:       string(cleanOutput(out)),
+		Output:       string(out),
 		Truncated:    trunc,
 		ClosedReason: cr,
 		Warnings:     warnings,
@@ -507,9 +530,12 @@ func (m *manager) sendRaw(ctx context.Context, s *session, id string, in SendInp
 
 // sendNormal implements Send's default mode: injects an exit-code marker
 // after the command and waits for it via waitForMarker.
+//
+// The command is passed to eval as one quoted argument, so the shell parses it
+// separately from the marker: a trailing ";", "&", comment or here-document
+// cannot affect the marker. The marker stays on the line that ends the command
+// so that commands reading stdin do not consume it.
 func (m *manager) sendNormal(ctx context.Context, s *session, id string, in SendInput, nonce string, warnings []string, timeout time.Duration) (SendResult, error) {
-	// Strip trailing newlines before appending the marker printf so that the
-	// semicolon never lands at the start of a new shell line (bash syntax error).
 	trimmed := strings.TrimRight(in.Input, "\r\n")
 	var cmd string
 	if trimmed == "" {
@@ -517,7 +543,7 @@ func (m *manager) sendNormal(ctx context.Context, s *session, id string, in Send
 		// sync point (exit code 0) without touching the shell state.
 		cmd = fmt.Sprintf("printf '\\nRC_EXIT_%s_0\\n'\n", nonce)
 	} else {
-		cmd = fmt.Sprintf("%s; printf '\\nRC_EXIT_%s_%%d\\n' $?\n", trimmed, nonce)
+		cmd = fmt.Sprintf("eval %s; printf '\\nRC_EXIT_%s_%%d\\n' $?\n", shellQuote(trimmed), nonce)
 	}
 	ch := make(chan error, 1)
 	// See the identical comment in sendRaw above: if ctx.Done() fires first,
@@ -534,8 +560,13 @@ func (m *manager) sendNormal(ctx context.Context, s *session, id string, in Send
 		return SendResult{}, ctx.Err()
 	}
 
-	res, err := m.waitForMarker(ctx, s, nonce, timeout, false, warnings)
+	res, err := m.waitForMarker(ctx, s, nonce, timeout, s.verbatim, warnings)
 	return appendLostWarning(res), err
+}
+
+// shellQuote returns s as a single-quoted POSIX shell word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func (m *manager) waitForMarker(
@@ -750,12 +781,15 @@ func (m *manager) Shutdown(ctx context.Context) error {
 func (m *manager) runGC() {
 	defer close(m.gcDone)
 
-	limits := m.cfg.Limits
-	idleTimeout := limits.DefaultIdleTimeout
-	maxAge := limits.MaxSessionAge
+	maxAge := m.cfg.Limits.MaxSessionAge
 
-	interval := min(idleTimeout, maxAge) / 4
-	interval = min(interval, 60*time.Second)
+	// Tick often enough for the shortest timeout of any host.
+	shortest := maxAge
+	for name := range m.cfg.Hosts {
+		h, _ := m.hostSettings(name)
+		shortest = min(shortest, h.IdleTimeout)
+	}
+	interval := min(shortest/4, 60*time.Second)
 	interval = max(interval, time.Second)
 
 	ticker := time.NewTicker(interval)
@@ -766,16 +800,16 @@ func (m *manager) runGC() {
 		case <-m.gcStop:
 			return
 		case <-ticker.C:
-			m.gcTick(idleTimeout, maxAge)
+			m.gcTick(maxAge)
 		}
 	}
 }
 
-func (m *manager) gcTick(idleTimeout, maxAge time.Duration) {
+func (m *manager) gcTick(maxAge time.Duration) {
 	m.mu.RLock()
 	var snapshot []string
 	for id, s := range m.sessions {
-		if s.isExpired(idleTimeout, maxAge) {
+		if s.isExpired(maxAge) {
 			snapshot = append(snapshot, id)
 		}
 	}
@@ -789,7 +823,7 @@ func (m *manager) gcTick(idleTimeout, maxAge time.Duration) {
 		if ok {
 			s.mu.Lock()
 			if s.closedReason == "" {
-				if time.Since(s.lastUsedAt) >= idleTimeout {
+				if time.Since(s.lastUsedAt) >= s.idleTimeout {
 					s.closedReason = "idle"
 				} else {
 					s.closedReason = "max_age"

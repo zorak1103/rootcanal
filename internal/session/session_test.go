@@ -28,6 +28,7 @@ type fakeSession struct {
 	shellErr  error
 	ptyErr    error
 	stdinErr  error
+	ptyTerm   string // TERM value received by RequestPty
 }
 
 func newFakeSession() *fakeSession {
@@ -46,7 +47,8 @@ func (f *fakeSession) StdinPipe() (io.WriteCloser, error) {
 	return &fakeStdin{ch: f.stdinCh}, nil
 }
 
-func (f *fakeSession) RequestPty(_ string, _, _ int, _ ssh.TerminalModes) error {
+func (f *fakeSession) RequestPty(term string, _, _ int, _ ssh.TerminalModes) error {
+	f.ptyTerm = term
 	return f.ptyErr
 }
 
@@ -70,7 +72,7 @@ func (f *fakeSession) Shell() error {
 					}
 					continue
 				}
-				// Exit marker: "<user_cmd>; printf '\nRC_EXIT_<nonce>_%d\n' $?\n"
+				// Exit marker: "eval '<user_cmd>'; printf '\nRC_EXIT_<nonce>_%d\n' $?\n"
 				// Respond with exit code 0.
 				if _, after, ok := bytes.Cut(input, []byte("RC_EXIT_")); ok {
 					// nonce ends at "_%d" (the printf format spec in the wire command)
@@ -634,12 +636,12 @@ func TestManager_GC_MaxAgeSession_ClosedReason(t *testing.T) {
 func TestSession_IsExpired_MaxAgeBoundary(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
-		s := &session{openedAt: now.Add(-4 * time.Hour), lastUsedAt: now}
+		s := &session{openedAt: now.Add(-4 * time.Hour), lastUsedAt: now, idleTimeout: time.Hour}
 
 		// No wall-clock time passes between the two time.Now() calls inside
 		// isExpired within a synctest bubble, so now.Sub(openedAt) == maxAge
 		// exactly — this pins the inclusive ">=" boundary.
-		if !s.isExpired(time.Hour, 4*time.Hour) {
+		if !s.isExpired(4 * time.Hour) {
 			t.Error("session exactly at MaxSessionAge should be expired")
 		}
 	})

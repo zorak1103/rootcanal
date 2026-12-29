@@ -53,7 +53,7 @@ Returns SSH/SFTP capabilities and session limits for a specific host.
   "clean_output": true
 }
 ```
-`term` and `clean_output` are omitted only when both match the global defaults (unusual).
+`idle_timeout_ms`, `term` and `clean_output` are the effective values: the host's own setting, or the global default.
 
 **Errors:** `"unknown host \"<name>\""` if not in config.
 
@@ -191,7 +191,7 @@ If `name` was supplied, `session_id` contains the client-supplied name instead o
 - `"host \"<name>\": per-host session limit of N reached"` — max_sessions_per_host hit
 - `"manager is shutting down"`
 
-**Internals:** Allocates a PTY (`xterm-256color`, 40×120), requests a shell. The `$TERM` environment variable advertised to the remote shell is set from the host's `term` config field (default `"dumb"` — not to be confused with the PTY type). Auth and known_hosts verification happen here — not on send. Connection is pooled per host (30 s idle timer after all sessions for that host are closed). MOTD is suppressed automatically on open.
+**Internals:** Allocates a 40×120 PTY and requests a shell. The PTY type, and so `$TERM` in the remote shell, comes from the host's `term` config field (default: `default_term`, `"dumb"`). Auth and known_hosts verification happen here — not on send. Connection is pooled per host (30 s idle timer after all sessions for that host are closed). MOTD is suppressed automatically on open.
 
 ---
 
@@ -205,7 +205,7 @@ Writes input to the shell's stdin and waits for output.
 | `input` | string | yes | Command to send (include `\n`). Pass `""` to continue waiting for the in-flight command's marker. |
 | `timeout_ms` | int | no | 0 → server default (2 000 ms). Hard cap: 30 000 ms. Values above cap are clamped and reported via `warnings`. |
 | `raw` | bool | no | Default `false`. Pass `true` to skip marker injection, ANSI stripping, and echo removal. |
-| `wait_idle_ms` | int | no | Peek mode: return after this many ms of silence (TUI/REPL use). Mutually exclusive with non-empty `input`. |
+| `wait_idle_ms` | int | no | Peek mode: return after this many ms of silence (TUI/REPL use). Mutually exclusive with non-empty `input`. Same hard cap as `timeout_ms`; clamping is reported via `warnings`. |
 
 **Success:**
 ```json

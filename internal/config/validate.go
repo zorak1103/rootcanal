@@ -55,6 +55,10 @@ func Validate(cfg *Config) error {
 			errs = append(errs, err)
 		}
 
+		if h.IdleTimeout < 0 {
+			errs = append(errs, fmt.Errorf("host %q: idle_timeout must not be negative", name))
+		}
+
 		if err := validateSFTPConfig(name, &h); err != nil {
 			errs = append(errs, err)
 		}

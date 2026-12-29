@@ -83,8 +83,8 @@ func TestSession_PTYEnvAndCols(t *testing.T) {
 	}
 
 	sr2 := h.Send(id, "echo $TERM\n", 2000)
-	if !strings.Contains(sr2.Output, "xterm-256color") {
-		t.Errorf("expected TERM=xterm-256color, got: %q", sr2.Output)
+	if !strings.Contains(sr2.Output, "dumb") { // default_term
+		t.Errorf("expected TERM=dumb, got: %q", sr2.Output)
 	}
 }
 

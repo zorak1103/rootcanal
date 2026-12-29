@@ -237,9 +237,21 @@ func applyRunOnceLimitDefaults(l *Limits) {
 func applyHostDefaults(cfg *Config) {
 	for name := range cfg.Hosts {
 		h := cfg.Hosts[name]
-		if h.IdleTimeout == 0 {
-			h.IdleTimeout = cfg.Limits.DefaultIdleTimeout
-		}
+		h.ApplySessionDefaults(&cfg.Limits)
 		cfg.Hosts[name] = h
+	}
+}
+
+// ApplySessionDefaults fills in h's unset session settings (idle timeout,
+// terminal type, output cleaning) from the global limits.
+func (h *Host) ApplySessionDefaults(l *Limits) {
+	if h.IdleTimeout == 0 {
+		h.IdleTimeout = l.DefaultIdleTimeout
+	}
+	if h.Term == "" {
+		h.Term = l.DefaultTerm
+	}
+	if h.CleanOutput == nil {
+		h.CleanOutput = l.DefaultCleanOutput
 	}
 }

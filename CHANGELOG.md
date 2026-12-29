@@ -10,6 +10,14 @@
 
 ### Changed
 - Bumped Go toolchain requirement to 1.27.5 (`go.mod`).
+- Session PTYs now use `default_term` / per-host `term`. The default changes from `xterm-256color` to the documented `dumb`; set `term: xterm-256color` to keep the old value.
+- `ssh_session_send`: all lines of a multi-line input now run in the current shell. Lines after a command that starts a nested shell (`sudo -i`, `su`, `bash`) are no longer passed to that shell; start it with `raw: true` instead.
+- A negative per-host `idle_timeout` is now rejected when the config is loaded.
+
+### Fixed
+- `ssh_session_send`: commands ending in `;`, `&`, a comment or a here-document no longer block the session; they return their exit code. Closes #115.
+- `default_clean_output`, per-host `clean_output` and per-host `idle_timeout` are now applied to sessions, and `ssh_host_capabilities` reports the effective values.
+- `wait_idle_ms` is now limited to `max_send_timeout_ms`, with a warning when clamped.
 
 ---
 

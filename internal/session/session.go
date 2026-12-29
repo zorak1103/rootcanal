@@ -41,6 +41,8 @@ type session struct {
 	stdin       io.WriteCloser
 	releasePool func() // decrements hostpool refcount
 	openedAt    time.Time
+	idleTimeout time.Duration // write-once; effective idle_timeout of the host
+	verbatim    bool          // write-once; clean_output is off for the host
 	done        chan struct{} // closed when remote shell exits
 
 	sendMu sync.Mutex // serialises Send calls
@@ -55,11 +57,11 @@ type session struct {
 	out *ringBuf
 }
 
-func (s *session) isExpired(idleTimeout, maxAge time.Duration) bool {
+func (s *session) isExpired(maxAge time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	return now.Sub(s.lastUsedAt) >= idleTimeout || now.Sub(s.openedAt) >= maxAge
+	return now.Sub(s.lastUsedAt) >= s.idleTimeout || now.Sub(s.openedAt) >= maxAge
 }
 
 func (s *session) completeInflight(exitCode *int) string {

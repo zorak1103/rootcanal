@@ -729,6 +729,56 @@ func TestApplyDefaults_AllLimitDefaults(t *testing.T) {
 	}
 }
 
+// TestApplyDefaults_HostSessionSettings verifies that hosts inherit the global
+// session settings and that ssh_host_capabilities reports the effective values.
+func TestApplyDefaults_HostSessionSettings(t *testing.T) {
+	yes, no := true, false
+	limits := Limits{DefaultTerm: "vt100", DefaultCleanOutput: &no, DefaultIdleTimeout: 5 * time.Minute}
+	tests := []struct {
+		name      string
+		host      Host
+		wantTerm  string
+		wantClean bool
+		wantIdle  time.Duration
+	}{
+		{"inherits", Host{}, "vt100", false, 5 * time.Minute},
+		{"overrides", Host{Term: "xterm", CleanOutput: &yes, IdleTimeout: time.Hour}, "xterm", true, time.Hour},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{Limits: limits, Hosts: map[string]Host{"h": tc.host}}
+			applyDefaults(cfg)
+			got, err := cfg.Capabilities("h")
+			if err != nil {
+				t.Fatalf("Capabilities: %v", err)
+			}
+			if got.Term != tc.wantTerm {
+				t.Errorf("Term = %q, want %q", got.Term, tc.wantTerm)
+			}
+			if got.CleanOutput == nil || *got.CleanOutput != tc.wantClean {
+				t.Errorf("CleanOutput = %v, want %v", got.CleanOutput, tc.wantClean)
+			}
+			if got.IdleTimeoutMs != tc.wantIdle.Milliseconds() {
+				t.Errorf("IdleTimeoutMs = %d, want %d", got.IdleTimeoutMs, tc.wantIdle.Milliseconds())
+			}
+		})
+	}
+}
+
+func TestValidate_NegativeIdleTimeout(t *testing.T) {
+	host := Host{Address: "h:22", User: "u", KnownHosts: "system", Auth: Auth{Type: AuthTypeAgent}}
+	for _, tc := range []struct {
+		idle    time.Duration
+		wantErr bool
+	}{{-time.Nanosecond, true}, {0, false}, {time.Minute, false}} {
+		host.IdleTimeout = tc.idle
+		err := Validate(&Config{Hosts: map[string]Host{"h": host}})
+		if gotErr := err != nil; gotErr != tc.wantErr {
+			t.Errorf("idle_timeout %v: err = %v, wantErr %v", tc.idle, err, tc.wantErr)
+		}
+	}
+}
+
 func TestCapabilities_TermAndCleanOutput(t *testing.T) {
 	clean := true
 	cfg := &Config{

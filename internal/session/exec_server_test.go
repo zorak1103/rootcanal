@@ -91,6 +91,7 @@ func newLiveExecManagerWithOptions(t *testing.T, opts execServerOptions) Manager
 // "env" requests to force sess.Setenv to return an error).
 type execServerOptions struct {
 	rejectEnv bool
+	shell     string // binary started for "shell" requests; "" means sh
 }
 
 func startExecSSHServerWithOptions(t *testing.T, opts execServerOptions) (addr, knownHostsPath string) {
@@ -210,7 +211,11 @@ func handleExecSession(ch ssh.Channel, requests <-chan *ssh.Request, opts execSe
 			if req.WantReply {
 				_ = req.Reply(true, nil)
 			}
-			runProcess(ch, exec.Command("sh"), env)
+			shell := opts.shell
+			if shell == "" {
+				shell = "sh"
+			}
+			runProcess(ch, exec.Command(shell), env)
 			return
 		case "exec":
 			cmdStr, ok := decodeExecPayload(req.Payload)

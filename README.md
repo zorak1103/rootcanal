@@ -194,7 +194,7 @@ limits:
   output_buffer_bytes:    1048576    # 1 MiB ring buffer per session
   dial_timeout:             10s      # SSH TCP connect timeout
   default_send_timeout_ms:  2000     # ssh_session_send default timeout
-  max_send_timeout_ms:     30000     # ssh_session_send hard cap
+  max_send_timeout_ms:     30000     # ssh_session_send hard cap (timeout_ms and wait_idle_ms)
   sftp_max_read_bytes:    2097152    # 2 MiB per sftp_read call (default; raise or lower per your needs)
   sftp_max_write_bytes:  26214400    # 25 MiB per sftp_write call
   # v2.0 additions
@@ -232,6 +232,7 @@ Hosts without `sftp_enabled: true` have all `sftp_*` calls rejected, even if SFT
 ## Known limitations
 
 - **Output framing uses sentinel markers.** `ssh_session_send` injects a `RC_EXIT_<nonce>_<code>` marker after each command and waits for it to appear in the output. For raw mode (`raw: true`) or REPL/TUI use, use `wait_idle_ms` instead; output is then returned after that many milliseconds of silence.
+- **Nested shells:** All lines of one `ssh_session_send` input run in the current shell. In `sudo -i\nwhoami\n`, `whoami` is not passed to the root shell, and the call blocks until that shell exits. Use `sudo sh -c '...'`, or start the nested shell with `raw: true` and send further commands normally.
 - **Long-running commands:** If `timeout_ms` elapses before the marker arrives, `still_running: true` is returned. Send empty input to keep waiting.
 - **`ssh_run_once` vs persistent sessions:** Use `ssh_run_once` for one-shot reads (`df`, `cat`, `docker inspect`). Use `ssh_session_open` + `ssh_session_send` for interactive work, `sudo`, or REPLs that require PTY.
 - No port forwarding.
