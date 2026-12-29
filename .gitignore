@@ -9,3 +9,5 @@
 .claude/*
 !.claude/skills
 CLAUDE.local.md
+# roborev snapshots
+/.roborev/
