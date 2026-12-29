@@ -9,7 +9,7 @@
 - Mutation testing via `offby`, scoped to `./internal/...` and gated on lines changed vs `main` (`-diff` + `-threshold 100`). Runs as a CI job and in the `pre-push` hook; run `task mutate` for a full unscoped report or `task mutate:install` to install locally.
 
 ### Changed
-- Bumped Go toolchain requirement to 1.27.1 (`go.mod`).
+- Bumped Go toolchain requirement to 1.27.5 (`go.mod`).
 
 ---
 
