@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -327,6 +328,40 @@ func TestDial_KeyMismatchHint(t *testing.T) {
 	}
 	if !strings.Contains(errStr, "allow_known_hosts_update") {
 		t.Errorf("error missing allow_known_hosts_update hint; got: %s", errStr)
+	}
+}
+
+func TestDial_UnknownHostOmitsMismatchHint(t *testing.T) {
+	// A host absent from known_hosts yields a KeyError with an empty Want. That
+	// is not a changed key, so the re-trust hint must not be shown.
+	addr, _ := startTestSSHServer(t)
+
+	khPath := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(khPath, []byte("# no entries\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TEST_KH_UNKNOWN_PASS", "x")
+	h := config.Host{
+		Address:    addr,
+		User:       "u",
+		KnownHosts: khPath,
+		Auth:       config.Auth{Type: "password", PasswordEnv: "TEST_KH_UNKNOWN_PASS"},
+	}
+
+	_, err := ProdDialer{}.Dial(context.Background(), h, config.Limits{DialTimeout: 2 * time.Second})
+
+	var kerr *knownhosts.KeyError
+	if !errors.As(err, &kerr) {
+		t.Fatalf("Dial() error = %v, want a wrapped *knownhosts.KeyError", err)
+	}
+	if len(kerr.Want) != 0 {
+		t.Fatalf("KeyError.Want = %v, want empty for an unknown host", kerr.Want)
+	}
+	for _, hint := range []string{"host key mismatch", "ssh_accept_host_key"} {
+		if strings.Contains(err.Error(), hint) {
+			t.Errorf("unknown-host error must not contain %q; got: %v", hint, err)
+		}
 	}
 }
 
