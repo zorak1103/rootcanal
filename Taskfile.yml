@@ -43,6 +43,11 @@ tasks:
     cmds:
       - golangci-lint run --timeout=5m ./...
 
+  vulncheck:
+    desc: Fail on called vulnerabilities not listed in .govulncheck-ignore (requires govulncheck; same gate as CI)
+    cmds:
+      - go run ./tools/vulngate
+
   lint:install:
     desc: Install golangci-lint locally (tracked by Renovate)
     cmds:

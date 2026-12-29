@@ -9,6 +9,7 @@ task build   # compile binary (outputs rootcanal / rootcanal.exe)
 task test    # run all tests
 task cover   # run tests + enforce ≥85% line coverage
 task lint    # golangci-lint v2 (requires `task lint:install` locally first)
+task vulncheck    # govulncheck gated by .govulncheck-ignore (tools/vulngate; same command as CI)
 task mutate       # offby over internal/... (no threshold, local exploration; requires `task mutate:install` first)
 task mutate:ci    # offby gated on lines changed vs main (100% kill rate; what CI and pre-push run)
 
@@ -53,6 +54,8 @@ MCP client ──stdio──▶ mcpserver ──▶ session.Manager ──▶ ho
 **`internal/version`** — three `var` stubs (`Version`, `Commit`, `Date`) populated via `-ldflags` at build time.
 
 **`tools/covercheck`** — build-time helper invoked by `task cover`. Runs `go tool cover -func` on `coverage.out` and exits non-zero if total coverage is below the configured minimum.
+
+**`tools/vulngate`** — runs `govulncheck -json` and exits non-zero if the code calls a vulnerability not listed in `.govulncheck-ignore`. Invoked by `task vulncheck` and the CI `govulncheck` job.
 
 ## Testing Patterns
 
