@@ -193,16 +193,8 @@ func (m *manager) finalizeSession(s *session, id string) error {
 	return nil
 }
 
-// hostSettings returns host's config with unset session settings filled in
-// from the global limits, and whether the host exists.
-func (m *manager) hostSettings(host string) (config.Host, bool) {
-	h, ok := m.cfg.Hosts[host]
-	h.ApplySessionDefaults(&m.cfg.Limits)
-	return h, ok
-}
-
 func (m *manager) Open(ctx context.Context, host, name string) (string, error) {
-	hostCfg, ok := m.hostSettings(host)
+	hostCfg, ok := m.cfg.Hosts[host]
 	if !ok {
 		return "", config.UnknownHostError(host)
 	}
@@ -786,8 +778,7 @@ func (m *manager) runGC() {
 	// Tick often enough for the shortest timeout of any host.
 	shortest := maxAge
 	for name := range m.cfg.Hosts {
-		h, _ := m.hostSettings(name)
-		shortest = min(shortest, h.IdleTimeout)
+		shortest = min(shortest, m.cfg.Hosts[name].IdleTimeout)
 	}
 	interval := min(shortest/4, 60*time.Second)
 	interval = max(interval, time.Second)

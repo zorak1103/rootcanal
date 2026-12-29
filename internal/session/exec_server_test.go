@@ -47,7 +47,6 @@ func newLiveExecManagerWithOptions(t *testing.T, opts execServerOptions) Manager
 		Limits: config.Limits{
 			MaxSessionsTotal:     32,
 			MaxSessionsPerHost:   4,
-			DefaultIdleTimeout:   15 * time.Minute,
 			MaxSessionAge:        4 * time.Hour,
 			OutputBufferBytes:    4096,
 			DefaultSendTimeoutMs: 2000,
@@ -62,6 +61,8 @@ func newLiveExecManagerWithOptions(t *testing.T, opts execServerOptions) Manager
 				User:       "u",
 				KnownHosts: khPath,
 				Auth:       config.Auth{Type: "password", PasswordEnv: envVar},
+				// Resolved session setting, as after config.Load.
+				IdleTimeout: 15 * time.Minute,
 			},
 		},
 	}

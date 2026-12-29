@@ -232,7 +232,7 @@ Hosts without `sftp_enabled: true` have all `sftp_*` calls rejected, even if SFT
 ## Known limitations
 
 - **Output framing uses sentinel markers.** `ssh_session_send` injects a `RC_EXIT_<nonce>_<code>` marker after each command and waits for it to appear in the output. For raw mode (`raw: true`) or REPL/TUI use, use `wait_idle_ms` instead; output is then returned after that many milliseconds of silence.
-- **Nested shells:** All lines of one `ssh_session_send` input run in the current shell. In `sudo -i\nwhoami\n`, `whoami` is not passed to the root shell, and the call blocks until that shell exits. Use `sudo sh -c '...'`, or start the nested shell with `raw: true` and send further commands normally.
+- **Nested shells:** All lines of one `ssh_session_send` input run in the current shell. In `sudo -i\nwhoami\n`, `whoami` is not passed to the root shell, and the call blocks until that shell exits. Use `sudo sh -c '...'`, or start the nested shell with `raw: true` and send further commands normally. Leave it with `raw: true` as well: a normal `exit` ends that shell before the marker is printed, which blocks the session.
 - **Long-running commands:** If `timeout_ms` elapses before the marker arrives, `still_running: true` is returned. Send empty input to keep waiting.
 - **`ssh_run_once` vs persistent sessions:** Use `ssh_run_once` for one-shot reads (`df`, `cat`, `docker inspect`). Use `ssh_session_open` + `ssh_session_send` for interactive work, `sudo`, or REPLs that require PTY.
 - No port forwarding.

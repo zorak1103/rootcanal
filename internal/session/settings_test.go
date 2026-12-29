@@ -102,27 +102,21 @@ func setHost(cfg *config.Config, change func(*config.Host)) {
 	cfg.Hosts["h"] = h
 }
 
+// Inheriting these settings from the global limits is covered in
+// internal/config (TestApplyDefaults_HostSessionSettings).
 func TestManager_Open_Term(t *testing.T) {
-	tests := []struct {
-		name, defaultTerm, hostTerm, want string
-	}{
-		{"global default", "dumb", "", "dumb"},
-		{"custom global default", "vt100", "", "vt100"},
-		{"host override", "dumb", "xterm-256color", "xterm-256color"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, term := range []string{"dumb", "xterm-256color"} {
+		t.Run(term, func(t *testing.T) {
 			cfg := minCfg()
-			cfg.Limits.DefaultTerm = tc.defaultTerm
-			setHost(cfg, func(h *config.Host) { h.Term = tc.hostTerm })
+			setHost(cfg, func(h *config.Host) { h.Term = term })
 			fs := newFakeSession()
 			m := newManager(cfg, fakeSessions(fs), nil)
 			defer m.Shutdown(context.Background())
 			if _, err := m.Open(context.Background(), "h", ""); err != nil {
 				t.Fatalf("Open: %v", err)
 			}
-			if fs.ptyTerm != tc.want {
-				t.Errorf("PTY term = %q, want %q", fs.ptyTerm, tc.want)
+			if fs.ptyTerm != term {
+				t.Errorf("PTY term = %q, want %q", fs.ptyTerm, term)
 			}
 		})
 	}
@@ -130,34 +124,26 @@ func TestManager_Open_Term(t *testing.T) {
 
 func TestManager_CleanOutput(t *testing.T) {
 	yes, no := true, false
-	tests := []struct {
-		name          string
-		global, host  *bool
-		wantEscapeSeq bool
-	}{
-		{"unset cleans", nil, nil, false},
-		{"global true", &yes, nil, false},
-		{"global false", &no, nil, true},
-		{"host false overrides global true", &yes, &no, true},
-		{"host true overrides global false", &no, &yes, false},
-	}
 	const colored = "\x1b[31mred\x1b[0m"
+	tests := []struct {
+		name  string
+		clean *bool
+		want  string
+	}{
+		{"unset cleans", nil, "red"},
+		{"true", &yes, "red"},
+		{"false", &no, colored},
+	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := minCfg()
-			cfg.Limits.DefaultCleanOutput = tc.global
-			setHost(cfg, func(h *config.Host) { h.CleanOutput = tc.host })
+			setHost(cfg, func(h *config.Host) { h.CleanOutput = tc.clean })
 			fs := newFakeSession()
 			m := newManager(cfg, fakeSessions(fs), nil)
 			defer m.Shutdown(context.Background())
 			id, err := m.Open(context.Background(), "h", "")
 			if err != nil {
 				t.Fatalf("Open: %v", err)
-			}
-
-			want := "red"
-			if tc.wantEscapeSeq {
-				want = colored
 			}
 			for _, in := range []SendInput{
 				{Input: "ls\n", TimeoutMs: 2000},
@@ -168,8 +154,8 @@ func TestManager_CleanOutput(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Send(%+v): %v", in, err)
 				}
-				if res.Output != want {
-					t.Errorf("Send(%+v) output = %q, want %q", in, res.Output, want)
+				if res.Output != tc.want {
+					t.Errorf("Send(%+v) output = %q, want %q", in, res.Output, tc.want)
 				}
 			}
 		})
