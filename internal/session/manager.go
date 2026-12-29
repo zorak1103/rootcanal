@@ -343,7 +343,7 @@ func (m *manager) bootSession(ctx context.Context, s *session, maxWait time.Dura
 
 	for {
 		remaining := time.Until(deadline)
-		if remaining <= 0 { //mutest:skip equivalent: time.Until returning exactly 0 is unreachable, and control flow re-converges on the same error after one extra zero-length spin
+		if remaining <= 0 { //offby:skip equivalent: time.Until returning exactly 0 is unreachable, and control flow re-converges on the same error after one extra zero-length spin
 			return fmt.Errorf("session boot timeout after %s: shell did not respond to ready marker", maxWait)
 		}
 		bCtx, cancel := context.WithDeadline(ctx, deadline)
@@ -553,7 +553,7 @@ func (m *manager) waitForMarker(
 
 	for {
 		remaining := time.Until(deadline)
-		if remaining <= 0 { //mutest:skip equivalent: time.Until returning exactly 0 is unreachable, and control flow re-converges on the same result after one extra zero-length spin
+		if remaining <= 0 { //offby:skip equivalent: time.Until returning exactly 0 is unreachable, and control flow re-converges on the same result after one extra zero-length spin
 			break
 		}
 		bCtx, cancel := context.WithDeadline(ctx, deadline)

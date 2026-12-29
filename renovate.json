@@ -50,9 +50,9 @@
       "automerge": true
     },
     {
-      "description": "Pin mutest in GitHub Actions as a go package",
+      "description": "Pin offby in GitHub Actions as a go package",
       "matchManagers": ["custom.regex"],
-      "matchPackageNames": ["github.com/fchimpan/mutest"],
+      "matchPackageNames": ["github.com/fchimpan/offby"],
       "automerge": true
     }
   ],
@@ -78,14 +78,14 @@
       "depNameTemplate": "golang.org/x/vuln"
     },
     {
-      "description": "Update mutest installed via go install",
+      "description": "Update offby installed via go install",
       "customType": "regex",
       "managerFilePatterns": ["/\\.github/workflows/.*\\.ya?ml$/", "/Taskfile\\.yml$/"],
       "matchStrings": [
-        "# renovate: datasource=go depName=github.com/fchimpan/mutest\\n.*mutest@(?<currentValue>[^\\s\"]+)"
+        "# renovate: datasource=go depName=github.com/fchimpan/offby\\n.*offby@(?<currentValue>[^\\s\"]+)"
       ],
       "datasourceTemplate": "go",
-      "depNameTemplate": "github.com/fchimpan/mutest"
+      "depNameTemplate": "github.com/fchimpan/offby"
     },
     {
       "description": "Update TruffleHog action version",

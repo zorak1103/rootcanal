@@ -139,7 +139,7 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	defer c.mu.Unlock()
 	orig := len(p)
 	remaining := c.cap - c.written
-	if remaining <= 0 { //mutest:skip equivalent: remaining is pinned at exactly 0 once full (never negative), and the fallthrough path (slice to 0 bytes, write nothing) reproduces the same truncated flag and return value for every orig
+	if remaining <= 0 { //offby:skip equivalent: remaining is pinned at exactly 0 once full (never negative), and the fallthrough path (slice to 0 bytes, write nothing) reproduces the same truncated flag and return value for every orig
 		if orig > 0 {
 			c.truncated = true
 		}
