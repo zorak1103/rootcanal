@@ -3,7 +3,7 @@
 ROBOREV=$(command -v roborev 2>/dev/null) || true
 if [ ! -x "$ROBOREV" ]; then
     # Git GUIs may start hooks without the user's PATH.
-    ROBOREV="$HOME/.roborev/bin/roborev.exe"
+    ROBOREV="$HOME/.roborev/bin/roborev"
     [ -x "$ROBOREV" ] || exit 0
 fi
 "$ROBOREV" post-commit
