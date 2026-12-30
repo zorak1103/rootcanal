@@ -333,7 +333,7 @@ func watchSessionExit(s *session, sshSess sshSession) {
 
 // bootSession initialises a freshly started shell: suppresses MOTD and sets
 // up a clean environment (no echo, empty PS1/PS2). It writes a ready marker
-// and blocks until the shell echoes it back or maxWait is exceeded.
+// and blocks until the shell prints the complete ready line or maxWait is exceeded.
 func (m *manager) bootSession(ctx context.Context, s *session, maxWait time.Duration) error {
 	nonce := newMarkerNonce()
 	bootCmd := fmt.Sprintf(
@@ -344,7 +344,10 @@ func (m *manager) bootSession(ctx context.Context, s *session, maxWait time.Dura
 		return fmt.Errorf("boot: write: %w", err)
 	}
 
-	marker := []byte("RC_READY_" + nonce)
+	// The PTY initially echoes bootCmd, including the literal marker text.
+	// Only a complete output line (LF or CRLF) proves printf has run.
+	markerLF := []byte("\nRC_READY_" + nonce + "\n")
+	markerCRLF := []byte("\nRC_READY_" + nonce + "\r\n")
 	deadline := time.Now().Add(maxWait)
 	var accumulated []byte
 
@@ -360,7 +363,7 @@ func (m *manager) bootSession(ctx context.Context, s *session, maxWait time.Dura
 		chunk, _ := s.out.Drain()
 		accumulated = append(accumulated, chunk...)
 
-		if bytes.Contains(accumulated, marker) {
+		if bytes.Contains(accumulated, markerLF) || bytes.Contains(accumulated, markerCRLF) {
 			return nil
 		}
 		if ctx.Err() != nil {

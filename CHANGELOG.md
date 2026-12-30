@@ -15,6 +15,7 @@
 - A negative per-host `idle_timeout` is now rejected when the config is loaded.
 
 ### Fixed
+- `ssh_session_open`: wait for the shell to print its complete ready marker rather than its echoed boot command, so the first `ssh_session_send` does not include boot output. Closes #117.
 - `ssh_session_send`: commands ending in `;`, `&`, a comment or a here-document no longer block the session; they return their exit code. Closes #115.
 - `default_clean_output`, per-host `clean_output` and per-host `idle_timeout` are now applied to sessions, and `ssh_host_capabilities` reports the effective values.
 - `wait_idle_ms` is now limited to `max_send_timeout_ms`, with a warning when clamped.

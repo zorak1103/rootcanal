@@ -66,7 +66,7 @@ func (f *fakeSession) Shell() error {
 				// Boot marker: respond with the RC_READY_<nonce> marker.
 				if idx := bytes.Index(input, []byte("RC_READY_")); idx != -1 {
 					rest := input[idx:]
-					if end := bytes.IndexByte(rest, '\n'); end > 0 {
+					if end := bytes.Index(rest, []byte(`\n'`)); end > 0 {
 						marker := rest[:end] // "RC_READY_<nonce>"
 						_, _ = f.outWriter.Write(append(append([]byte("\n"), marker...), '\n'))
 					}
@@ -1054,7 +1054,7 @@ func (f *slowReadyFakeSession) Shell() error {
 				}
 				if idx := bytes.Index(input, []byte("RC_READY_")); idx != -1 {
 					rest := input[idx:]
-					if end := bytes.IndexByte(rest, '\n'); end > 0 {
+					if end := bytes.Index(rest, []byte(`\n'`)); end > 0 {
 						marker := rest[:end]
 						_, _ = f.outWriter.Write([]byte("noise before marker\n"))
 						time.Sleep(f.delay)
@@ -1075,6 +1075,84 @@ func (f *slowReadyFakeSession) Shell() error {
 		}
 	}()
 	return nil
+}
+
+// echoReadyFakeSession simulates a PTY echo, then the shell's delayed
+// readiness output. The final line ending arrives in a separate write.
+type echoReadyFakeSession struct {
+	*fakeSession
+	lineEnd string
+	ready   chan struct{}
+}
+
+func (f *echoReadyFakeSession) Shell() error {
+	go func() {
+		select {
+		case input := <-f.stdinCh:
+			_, after, _ := bytes.Cut(input, []byte("RC_READY_"))
+			nonce, _, _ := bytes.Cut(after, []byte(`\n'`))
+			marker := "RC_READY_" + string(nonce)
+			_, _ = f.outWriter.Write(input)
+			_, _ = f.outWriter.Write([]byte(f.lineEnd + marker + "_not_ready" + f.lineEnd))
+			time.Sleep(300 * time.Millisecond)
+			_, _ = f.outWriter.Write([]byte(f.lineEnd + marker))
+			time.Sleep(300 * time.Millisecond)
+			_, _ = f.outWriter.Write([]byte(f.lineEnd))
+			close(f.ready)
+		case <-f.closeCh:
+			return
+		}
+
+		select {
+		case input := <-f.stdinCh:
+			if _, after, ok := bytes.Cut(input, []byte("RC_EXIT_")); ok {
+				if nonce, _, ok := bytes.Cut(after, []byte("_%d")); ok {
+					_, _ = f.outWriter.Write([]byte("first\nRC_EXIT_" + string(nonce) + "_0\n"))
+				}
+			}
+		case <-f.closeCh:
+		}
+	}()
+	return nil
+}
+
+func TestManager_Open_WaitsForCompleteReadyLine(t *testing.T) {
+	for _, tc := range []struct {
+		name, lineEnd string
+	}{
+		{"LF", "\n"},
+		{"CRLF", "\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fs := &echoReadyFakeSession{
+					fakeSession: newFakeSession(),
+					lineEnd:     tc.lineEnd,
+					ready:       make(chan struct{}),
+				}
+				m := newManager(minCfg(), fakeSessionsIface(fs), nil)
+				defer m.Shutdown(t.Context())
+
+				id, err := m.Open(t.Context(), "h", "")
+				if err != nil {
+					t.Fatalf("Open: %v", err)
+				}
+				select {
+				case <-fs.ready:
+				default:
+					t.Error("Open returned before the shell printed its complete ready line")
+				}
+
+				res, err := m.Send(t.Context(), id, SendInput{Input: "echo first", TimeoutMs: 2000})
+				if err != nil {
+					t.Fatalf("Send: %v", err)
+				}
+				if res.Output != "first" || res.ExitCode == nil || *res.ExitCode != 0 {
+					t.Errorf("first Send = %+v; want only first and exit code 0", res)
+				}
+			})
+		})
+	}
 }
 
 func TestManager_Open_BootLoop_MultipleIterations(t *testing.T) {
@@ -1106,7 +1184,7 @@ func (m *motdFakeSession) Shell() error {
 				}
 				if idx := bytes.Index(input, []byte("RC_READY_")); idx != -1 {
 					rest := input[idx:]
-					if end := bytes.IndexByte(rest, '\n'); end > 0 {
+					if end := bytes.Index(rest, []byte(`\n'`)); end > 0 {
 						marker := rest[:end]
 						_, _ = m.outWriter.Write(append(append([]byte("\n"), marker...), '\n'))
 					}
@@ -1141,7 +1219,7 @@ func (g *gatedFakeSession) Shell() error {
 				// Boot marker
 				if idx := bytes.Index(input, []byte("RC_READY_")); idx != -1 {
 					rest := input[idx:]
-					if end := bytes.IndexByte(rest, '\n'); end > 0 {
+					if end := bytes.Index(rest, []byte(`\n'`)); end > 0 {
 						marker := rest[:end]
 						_, _ = g.outWriter.Write(append(append([]byte("\n"), marker...), '\n'))
 					}
